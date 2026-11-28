@@ -125,6 +125,7 @@ AW.config.display.cat = true;   // the demo shows the cat (the Cat row, or K / S
 <script src="js/overlay.js"></script>
 <script src="js/audio.js"></script>
 <script src="js/cat.js"></script>
+<script src="js/menu.js"></script>
 <script src="themes/cyberpunk.js"></script>
 <script src="themes/nature.js"></script>
 <script src="themes/classical.js"></script>
@@ -178,7 +179,7 @@ AW.config.display.cat = true;   // the demo shows the cat (the Cat row, or K / S
   ];
   for (const [label, key, at] of times) chip("r-time", label, () => { D.warpTo(at().toISOString()); timeSel = key; }, () => timeSel === key);
 
-  // ---- weather presets (the same ones the W key cycles)
+  // ---- weather presets (the same ones the menu's Developer section offers)
   D.WEATHER.forEach((w, i) => chip("r-wx", w.name[0].toUpperCase() + w.name.slice(1), () => { D.mock.weatherIdx = i; }, () => D.mock.weatherIdx === i));
 
   // ---- ask panels (the info overlay)
@@ -224,7 +225,7 @@ AW.config.display.cat = true;   // the demo shows the cat (the Cat row, or K / S
   dock.addEventListener("pointerdown", poke);
   dock.addEventListener("scroll", poke, true);
 
-  // ---- live readouts: the simulated clock and chip states follow keys too (desktop shortcuts still work)
+  // ---- live readouts: the simulated clock and chip states follow the keys and the menu too
   const pad = (n) => String(n).padStart(2, "0");
   setInterval(() => {
     const f = window.__AW_FRAME;

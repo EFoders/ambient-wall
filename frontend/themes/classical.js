@@ -2682,13 +2682,19 @@
         const cyT = 0.635 * H - (1 - calA) * 0.04 * H;
         const ia = calA * (0.88 + 0.12 * soon);
         if (ia > 0.004) {
-          text(ctx, String(next.title).toUpperCase(), ckW.x, cyT,
-            { px: 0.046 * H, spacing: 0.24, color: C.steel, glow: 8, core: 0.9 }, "center", 1, ia);
+          // centred under the clock, it keeps clear of the screen edge and of the sundial ring on the right: a long
+          // title shrinks, then is cut
+          const room = 2 * Math.max(0.1 * W, Math.min(ckW.x - 0.04 * W, 0.56 * W - ckW.x));
+          const fit = U.fitLine(String(next.title).toUpperCase(), room, 0.046 * H,
+            (s, px) => U.textWidth(s, ` 400 ${Math.round(px)}px ${SERIF}`, 0.24 * px), { key: "classical-cal", minScale: 0.7 });
+          text(ctx, fit.text, ckW.x, cyT, { px: fit.px, spacing: 0.24, color: C.steel, glow: 8, core: 0.9 }, "center", 1, ia);
           text(ctx, mins < 1 ? "now" : `in ${U.fmtMinutes(mins)}`, ckW.x, cyT + 0.068 * H,
             { px: 0.044 * H, style: "italic", color: soon > 0.5 ? C.steel : C.steelMid, glow: 7, core: 0.9 }, "center", 1, ia);
         }
         if (mins < 30) {
-          text(ctx, `${next.title}  ·  ${U.fmtMinutes(mins)}`, 0.2 * W, ckA.y,
+          const t = U.fitLine(String(next.title), 0.28 * W, 0.025 * H, (s, px) => U.textWidth(s, `italic 400 ${Math.round(px)}px ${SERIF}`),
+            { key: "classical-whisper", minScale: 1 });
+          text(ctx, `${t.text}  ·  ${U.fmtMinutes(mins)}`, 0.2 * W, ckA.y,
             { px: 0.025 * H, style: "italic", color: C.amber, glow: 4, core: 0.8 }, "center", 1, ambA * 0.55);
         }
       }

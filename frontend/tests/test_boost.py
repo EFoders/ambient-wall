@@ -64,15 +64,15 @@ def test_levels_are_monotonic(open_page):
     assert greys == sorted(greys) and greys[3] - greys[0] > 40, greys
 
 
-def test_g_cycles_and_is_remembered_on_this_device(open_page):
+def test_menu_sets_it_and_it_is_remembered_on_this_device(open_page):
     pg = open_page("mode=work")
-    pg.keyboard.press("g")
-    assert level(pg) == 1
-    pg.keyboard.press("g"); pg.keyboard.press("g")
-    assert level(pg) == 3
-    pg.keyboard.press("g")
-    assert level(pg) == 0                               # wraps to off
-    pg.keyboard.press("g"); pg.keyboard.press("g")      # medium
+    pg.keyboard.press("m")
+    menu = pg.locator("#aw-menu")
+    for i, name in enumerate(["low", "medium", "high", "off"]):
+        menu.get_by_role("button", name=f"Projector boost {name}", exact=True).click()
+        assert level(pg) == (i + 1) % 4
+        assert menu.get_by_role("button", name=f"Projector boost {name}", exact=True).get_attribute("aria-pressed") == "true"
+    menu.get_by_role("button", name="Projector boost medium", exact=True).click()
     pg.reload()
     pg.wait_for_function("window.AW && AW._debug && window.__AW_FRAME")
     assert level(pg) == 2 and pg.evaluate("AW._debug.boost.user") is True
@@ -83,11 +83,10 @@ def test_hud_shows_the_level(open_page):
     assert poll(pg, "document.getElementById('hud').textContent.includes('boost low')", timeout=3)
 
 
-def test_g_works_with_dev_keys_off(open_page):
+def test_g_is_no_longer_a_key(open_page):
     pg = open_page("mode=work")
-    pg.evaluate("AW.config.devKeys = false")
     pg.keyboard.press("g")
-    assert level(pg) == 1
+    assert level(pg) == 0
 
 
 def test_bad_param_is_ignored(open_page):

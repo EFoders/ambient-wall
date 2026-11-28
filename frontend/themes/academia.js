@@ -1316,14 +1316,20 @@
       const beat = soon > 0 ? 0.85 + 0.15 * Math.sin(f.t * 2.4) : 1;
       text(ctx, "¶", P.tx, y + 0.002 * H, { px: 0.058 * H, color: aged(C.rubric, a), glow: 6, core: 0.92 }, "left", 1, a * beat);
       const x1 = P.tx + 0.048 * H;
-      const tw = text(ctx, String(next.title), x1, y, { px: 0.05 * H, caps: true, spacing: 0.05, color: aged(C.ink, a), glow: 7, core: 0.9 }, "left", 1, a);
-      text(ctx, cd, x1 + tw + 0.024 * H, y + 0.003 * H,
-        { px: 0.044 * H, style: "italic", color: aged(soon > 0.5 ? C.gilt : C.inkMid, a), glow: 6, core: 0.9 }, "left", 1, a);
+      const cdO = { px: 0.044 * H, style: "italic", color: aged(soon > 0.5 ? C.gilt : C.inkMid, a), glow: 6, core: 0.9 };
+      // the entry stops short of the right-hand column (the month's ledger): a long title shrinks, then is cut
+      const cdW = U.textWidth(cd, fontOf(cdO)), gap = 0.024 * H;
+      const fit = U.fitLine(String(next.title), P.mx - 0.03 * W - x1 - gap - cdW, 0.05 * H,
+        (s, px) => U.textWidth(s, fontOf({ caps: true, px }), 0.05 * px), { key: "academia-cal" });
+      const tw = text(ctx, fit.text, x1, y, { px: fit.px, caps: true, spacing: 0.05, color: aged(C.ink, a), glow: 7, core: 0.9 }, "left", 1, a);
+      text(ctx, cd, x1 + tw + gap, y + 0.003 * H, cdO, "left", 1, a);
     }
     // ambient: a single whisper under the gilt clock, only when it is close
     if (mins < 30 && clk.aA > 0.004) {
-      text(ctx, `${next.title}  ·  ${cd}`, clk.acx, clk.acy + 0.112 * H,
-        { px: 0.026 * H, style: "italic", color: C.giltDim, glow: 4, core: 0.85 }, "center", 1, clk.aA * 0.55);
+      const wo = { px: 0.026 * H, style: "italic", color: C.giltDim, glow: 4, core: 0.85 };
+      const tail = `  ·  ${cd}`, tailW = U.textWidth(tail, fontOf(wo));
+      const t = U.fitLine(String(next.title), 0.42 * W - tailW, wo.px, (s) => U.textWidth(s, fontOf(wo)), { key: "academia-whisper", minScale: 1 });
+      text(ctx, t.text + tail, clk.acx, clk.acy + 0.112 * H, wo, "center", 1, clk.aA * 0.55);
     }
   }
 

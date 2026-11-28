@@ -1,4 +1,5 @@
-// Ambient Wall - core: theme registry, sim clock, mock + live signals, mode controller, render loop, dev keys.
+// Ambient Wall - core: theme registry, sim clock, mock + live signals, mode controller, render loop, keys and the
+// controls API the menu (js/menu.js) drives.
 // Themes never touch any of this; they only receive a `frame` in render(). See THEMES.md.
 window.AW = window.AW || {};
 
@@ -24,7 +25,7 @@ window.AW = window.AW || {};
   const realStart = performance.now();
   const simStart = qs.get("at") ? new Date(qs.get("at")).getTime() : Date.now();
   let warp = parseFloat(qs.get("warp") || "1");
-  let simOffsetMs = 0; // dev keys nudge time
+  let simOffsetMs = 0; // tests warp the clock (AW._debug.warpTo)
   const simNow = () => new Date(simStart + (performance.now() - realStart) * warp + simOffsetMs);
 
   // ---------------------------------------------------------------- sun
@@ -109,9 +110,18 @@ window.AW = window.AW || {};
     { name: "none" },
   ];
   const musicParam = qs.get("music");
-  // Placeholder data when there is no backend (file://, ?mock=1, nothing received yet). Dev keys flip these.
+  // the next meeting: a short title, one far too long for any layout (every theme must fit it), none.
+  // ?cal=<name>, ?cal=0 = none.
+  const MEETINGS = [
+    { name: "short", title: "Ops sync" },
+    { name: "long", title: "Quarterly planning review with the platform, data and infrastructure teams (bring your roadmap)" },
+    { name: "none" },
+  ];
+  const calParam = qs.get("cal");
+  // Placeholder data when there is no backend (file://, ?mock=1, nothing received yet). The menu's developer
+  // section flips these.
   const mock = {
-    calendarOn: qs.get("cal") !== "0",
+    calendarIdx: calParam === "0" ? MEETINGS.length - 1 : Math.max(0, MEETINGS.findIndex((m) => m.name === calParam)),
     calendarLeadMin: parseFloat(qs.get("calmin") || "47"),
     heartbeatDown: qs.get("down") === "1",
     weatherIdx: wxParam === "0" ? 1 : Math.max(0, WEATHER.findIndex((w) => w.name === wxParam)),
@@ -150,8 +160,8 @@ window.AW = window.AW || {};
     return {
       time: now,
       daylight: daylight(now),
-      calendar: mock.calendarOn
-        ? { next: { title: "Ops sync", start: calendarAnchor, minutesUntil } }
+      calendar: MEETINGS[mock.calendarIdx].title
+        ? { next: { title: MEETINGS[mock.calendarIdx].title, start: calendarAnchor, minutesUntil } }
         : { next: null },
       heartbeat: [
         { host: "homelab", up: !mock.heartbeatDown, downSince: mock.heartbeatDown ? new Date(now - 4 * 60000) : null },
@@ -494,6 +504,23 @@ window.AW = window.AW || {};
     elapsedOverride: qs.has("elapsed") ? parseFloat(qs.get("elapsed")) : null,
     elapsedNudge: 0,
   };
+  // "work" | "ambient" force a mode; "auto" follows the schedule again.
+  function setMode(m) {
+    if (m === "work" || m === "ambient") {
+      if (modeState.override !== m) modeState.overrideSince = simNow();
+      modeState.override = m; modeState.elapsedOverride = null; modeState.elapsedNudge = 0;
+      return true;
+    }
+    if (m === "auto") { modeState.override = null; modeState.elapsedOverride = null; modeState.elapsedNudge = 0; return true; }
+    return false;
+  }
+  // B: flip between work and ambient. Landing on what the schedule says anyway goes back to the schedule, so a flip
+  // made in the evening does not hold the wall in ambient through the next working day.
+  function toggleMode() {
+    const now = simNow(), cur = modeState.override || scheduledMode(now);
+    const want = cur === "work" ? "ambient" : "work";
+    return setMode(want === scheduledMode(now) ? "auto" : want);
+  }
   function updateMode(now, dt) {
     const target = modeState.override || scheduledMode(now);
     const tv = target === "ambient" ? 1 : 0;
@@ -528,7 +555,7 @@ window.AW = window.AW || {};
 
   // ---------------------------------------------------------------- info overlay (ask panels)
   // State lives here; timing curve + drawing in js/overlay.js. Triggers: WebSocket `command` show/dismiss,
-  // the O key (cycle; Esc dismisses), ?show=<panel> (&showfor=<s> overrides every duration).
+  // the N key (each press the next panel, then closed), the menu, ?show=<panel> (&showfor=<s> overrides every duration).
   // Real time, not sim time: a warped clock must not rush the panel.
   //   idle --show--> in (0.6 s) --> hold (duration) --> out (1.2 s) --> idle
   //   show while visible: content swaps, alpha carries on from where it is (no flash through black)
@@ -540,7 +567,8 @@ window.AW = window.AW || {};
     panel: null, data: null, duration: 20, start: 0, outAt: null, outFrom: 1,
     lv: 0, a: 0, t: 0, phase: "idle", id: 0,
     origin: null,        // "command" | "ask" | "mock" | "mock (ask failed)" | "url" | "debug"
-    cycle: -1,           // index into PANELS of the last panel shown (O continues from it)
+    cycle: -1,           // index into PANELS of the last panel shown
+    pending: null,       // the panel an ask is fetching (N presses during the fetch step on from it)
     asks: 0,             // fetches of /api/ask started (tests)
   };
   const realNow = () => performance.now() / 1000;
@@ -552,7 +580,10 @@ window.AW = window.AW || {};
     ov.cycle = PANELS.indexOf(panel);
     return true;
   }
-  const dismissPanel = () => !!AW.overlay && AW.overlay.dismiss(ov, realNow());
+  // closing also cancels an ask still in flight
+  const dismissPanel = () => { askSeq++; ov.pending = null; return !!AW.overlay && AW.overlay.dismiss(ov, realNow()); };
+  // the panel on screen (or being fetched), not one already fading out
+  const openPanel = () => ov.pending || (ov.panel && ov.phase !== "out" && ov.phase !== "idle" ? ov.panel : null);
   const mockPanel = (panel, now = simNow()) => (MOCK_PANELS[panel] ? MOCK_PANELS[panel](now) : null);
 
   // The backend's REST base, derived from the socket URL (null = no backend).
@@ -563,6 +594,7 @@ window.AW = window.AW || {};
   async function askPanel(panel, opts = {}) {
     if (!PANELS.includes(panel)) return showPanel(panel, null);
     const seq = ++askSeq;
+    ov.pending = panel;
     const base = live.forceMock ? null : apiBase();
     let data, origin;
     if (base) {
@@ -577,11 +609,12 @@ window.AW = window.AW || {};
         console.warn(`overlay: /api/ask/${panel} failed (${e.message || e}); showing mock data`);
         data = mockPanel(panel); origin = "mock (ask failed)";
       } finally { if (timer) clearTimeout(timer); }
-      if (seq !== askSeq) return false; // a newer O press won
+      if (seq !== askSeq) return false; // a newer press won (or the panel was closed meanwhile)
     } else { data = mockPanel(panel); origin = "mock"; }
+    ov.pending = null;
     return showPanel(panel, data, { origin, duration: opts.duration });
   }
-  // Live: GET /api/ask lists [{panel, available}]; O skips panels with nothing to say. Cached 30 s; any failure
+  // Live: GET /api/ask lists [{panel, available}]; N skips panels with nothing to say. Cached 30 s; any failure
   // = no skipping (askPanel's own fallback still applies).
   const avail = { at: -1e9, set: null, pending: null };
   async function availability() {
@@ -603,19 +636,17 @@ window.AW = window.AW || {};
     }
     return avail.pending;
   }
+  // N: closed -> the first panel -> the next ... -> the last -> closed. Live, panels with nothing to say are skipped.
   async function cyclePanel() {
-    const cur = ov.panel ? PANELS.indexOf(ov.panel) : ov.cycle;
     // mock: synchronous (no await before askPanel); live: consult the availability list
     const okSet = !live.forceMock && apiBase() ? await availability() : null;
-    let next = PANELS[(cur + 1) % PANELS.length];
-    if (okSet && okSet.size) {
-      for (let i = 1; i <= PANELS.length; i++) {
-        const p = PANELS[(cur + i) % PANELS.length];
-        if (okSet.has(p)) { next = p; break; }
-      }
+    const ok = (p) => !okSet || !okSet.size || okSet.has(p);
+    const cur = openPanel();
+    for (let i = cur ? PANELS.indexOf(cur) + 1 : 0; i < PANELS.length; i++) {
+      if (ok(PANELS[i])) { ov.cycle = i; return askPanel(PANELS[i]); }
     }
-    ov.cycle = PANELS.indexOf(next);
-    return askPanel(next);
+    dismissPanel();
+    return false;
   }
   Object.assign(ov, {
     show: (panel, data, opts = {}) => showPanel(panel, data === undefined ? mockPanel(panel) : data, { origin: "debug", ...opts }),
@@ -633,16 +664,9 @@ window.AW = window.AW || {};
     else if (name === "set_theme") {
       const i = themes.findIndex((t) => t.id === args.theme);
       if (i < 0) { console.warn("command set_theme: unknown theme", args.theme); return; }
-      live.userTheme = true; // a spoken/REST choice is a user choice: hello's display.theme no longer wins
-      const showing = fade.dir > 0 ? fade.next : themeIdx;
-      if (i !== showing || !theme) switchTheme(i);
+      pickTheme(args.theme); // a spoken/REST choice is a user choice: hello's display.theme no longer wins
     } else if (name === "set_mode") {
-      const m = args.mode;
-      if (m === "work" || m === "ambient") {
-        if (modeState.override !== m) modeState.overrideSince = simNow();
-        modeState.override = m; modeState.elapsedOverride = null; modeState.elapsedNudge = 0;
-      } else if (m === "auto") { modeState.override = null; modeState.elapsedOverride = null; modeState.elapsedNudge = 0; }
-      else console.warn("command set_mode: unknown mode", m);
+      if (!setMode(args.mode)) console.warn("command set_mode: unknown mode", args.mode);
     } else if (name === "set_sound") {
       // args carries only the keys sent ({on}, {volume} or both): merge with the current state
       let did = false;
@@ -659,7 +683,7 @@ window.AW = window.AW || {};
   // Engine in js/audio.js (loads after this file, looked up when used). Every frame, while sound is on, the theme's
   // soundscape(frame) (or the weather/daylight default, which also schedules storm thunder) feeds AW.audio.update;
   // audio.js applies master = volume x (work: display.sound_work .. ambient: 1, on frame.blend).
-  // Controls: S (off -> the first press both unlocks and enables), + / -, ?sound=1|0, hello display.sound /
+  // Controls: the menu (on / off, volume; switching on from it also unlocks), ?sound=1|0, hello display.sound /
   // volume / sound_work, the set_sound command. Autoplay: while on but locked, a hint shows until a key or click.
   const snd = {
     override: null,              // tests: {layer: level} used instead of any soundscape
@@ -681,8 +705,9 @@ window.AW = window.AW || {};
   function toggleSound() {
     const a = audio();
     if (!a) return;
-    if (a.enabled() && a.locked()) return; // on but locked: this key press was the unlocking gesture
+    if (a.enabled() && a.locked()) { a.unlock(); return; } // on but locked: this press is the unlocking gesture
     setSound(!a.enabled(), true);
+    if (a.enabled()) a.unlock(); // called from a click: the gesture that lets audio start
   }
   // any key or click: browsers only let audio start inside a user gesture
   function soundGesture() { const a = audio(); if (a && a.enabled()) a.unlock(); }
@@ -708,7 +733,7 @@ window.AW = window.AW || {};
     // a context normally starts within a few ms; only a real autoplay block shows the hint
     const show = locked && performance.now() - snd.lockedSince > 400;
     if (!hintEl) return;
-    if (show && hintEl.style.display !== "block") { hintEl.textContent = "sound on: press any key or click to start it"; hintEl.style.display = "block"; }
+    if (show && hintEl.style.display !== "block") { hintEl.textContent = "sound on: click or press a key to start it"; hintEl.style.display = "block"; }
     else if (!show && hintEl.style.display !== "none") hintEl.style.display = "none";
   }
 
@@ -732,8 +757,8 @@ window.AW = window.AW || {};
   // A dim projector swallows everything near black. Boost lifts the shadows with a gamma curve, applied as a
   // GPU filter on the canvas element (no per-frame cost, no theme changes): true black stays black, so the wall
   // still floats with no grey rectangle; dark tones rise a lot, mid-tones a little, highlights hardly at all.
-  // Levels 0 off .. 3 high. G cycles; ?boost=0-3; config [display] boost (hello). A choice made on the wall
-  // itself (G or ?boost=) is remembered per device, because it belongs to that projector.
+  // Levels 0 off .. 3 high. The menu picks one; ?boost=0-3; config [display] boost (hello). A choice made on the
+  // wall itself (menu or ?boost=) is remembered per device, because it belongs to that projector.
   const BOOST = [null, { e: 0.8, a: 1 }, { e: 0.65, a: 1.03 }, { e: 0.5, a: 1.06 }]; // gamma exponent, gain
   const BOOST_NAMES = ["off", "low", "medium", "high"];
   const BOOST_KEY = "ambient-wall.boost";
@@ -783,7 +808,7 @@ window.AW = window.AW || {};
   })();
 
   // ---------------------------------------------------------------- the cat (js/cat.js, THEMES.md "The cat")
-  // K toggles, Shift+K changes the coat (and turns it on); ?cat=1|0|<coat>; config [display] cat / cat_coat (hello);
+  // The menu switches it and picks the coat; ?cat=1|0|<coat>; config [display] cat / cat_coat (hello);
   // the set_cat command. A choice made on the wall is remembered on that device. frame.cat = { a, coat } | null.
   const CAT_KEY = "ambient-wall.cat";
   // the coats js/cat.js draws (it loads after core, so the list lives here too; tests/test_cat.py keeps them equal)
@@ -826,6 +851,16 @@ window.AW = window.AW || {};
     if (!themes.length) return;
     if (!theme) return activate(idx);
     fade = { a: fade.a, dir: 1, next: (idx + themes.length) % themes.length };
+  }
+  // the scene on screen, or the one a switch is fading to (so quick presses keep stepping)
+  const shownTheme = () => (fade.dir > 0 ? fade.next : themeIdx);
+  function stepTheme(d) { if (!themes.length) return; live.userTheme = true; switchTheme(shownTheme() + d); }
+  function pickTheme(id) {
+    const i = themes.findIndex((t) => t.id === id);
+    if (i < 0) return false;
+    live.userTheme = true;
+    if (i !== shownTheme() || !theme) switchTheme(i);
+    return true;
   }
 
   let last = performance.now();
@@ -882,7 +917,7 @@ window.AW = window.AW || {};
     requestAnimationFrame(loop);
   }
 
-  // ---------------------------------------------------------------- dev HUD + keys
+  // ---------------------------------------------------------------- dev HUD
   const hudEl = document.getElementById("hud");
   let hudOn = qs.get("hud") === "1";
   function hud(f) {
@@ -905,55 +940,76 @@ window.AW = window.AW || {};
       `${source()} | ${theme ? theme.id : "-"} | ${f.mode}${f.override ? " (override)" : ""} | blend ${f.blend.toFixed(2)} | ` +
       `ambient ${(f.ambientElapsed / 60).toFixed(0)} min | wx ${wxName} | news ${newsTxt} | overlay ${ovTxt} | ` +
       `music ${npTxt} | sound ${sndTxt} | boost ${BOOST_NAMES[boost.level]} | cat ${kitty.on ? kitty.coat : "off"}${AW.cat && AW.cat.last ? " " + AW.cat.last.pose : ""} | ${U.fmtTime(f.now, { seconds: true })} | warp ${warp}x\n` +
-      `keys: 1-9 theme  T next  M mode  [ ] ambient -/+30m  D down  W weather  C cal  N fin  B news  P music  O panels  Esc dismiss  ` +
-      `S sound  + - volume  G projector boost  K cat (shift: coat)  L live/mock  F full  H hud`;
+      `keys: M menu  , . scene  N panels  B mode`;
   }
 
+  // ---------------------------------------------------------------- keys
+  // Only these; everything else lives in the menu (js/menu.js):
+  //   M  the menu    , / .  previous / next scene    N  the next info panel, then closed    B  work / ambient
+  // Esc closes the menu while it is open. Keys with Ctrl / Cmd / Alt stay the browser's (zoom, reload, ...).
   window.addEventListener("pointerdown", soundGesture);
   window.addEventListener("keydown", (e) => {
     soundGesture();
-    // overlay keys are for everyone (not only dev installs): O cycles the panels, Esc dismisses
-    if (e.key === "Escape") { dismissPanel(); return; }
-    if (e.key === "o" || e.key === "O") { if (!e.repeat) cyclePanel(); return; }
-    // sound keys are for everyone too: S toggles, + / - volume (not with Ctrl/Cmd: that is browser zoom)
-    if (!e.ctrlKey && !e.metaKey && !e.altKey) {
-      if (e.key === "s" || e.key === "S") { if (!e.repeat) toggleSound(); return; }
-      const a = audio();
-      if (a && (e.key === "+" || e.key === "=")) { setVolume(a.volume() + 0.1, true); return; }
-      if (a && (e.key === "-" || e.key === "_")) { setVolume(a.volume() - 0.1, true); return; }
-      // projector boost is a setup key, so it works with devKeys off too
-      if (e.key === "g" || e.key === "G") { if (!e.repeat) setBoost((boost.level + 1) % BOOST.length, true); return; }
-      // the cat, for everyone: K toggles, Shift+K next coat
-      if (e.key === "k" || e.key === "K") {
-        if (e.repeat) return;
-        if (e.shiftKey) { const ids = coatIds(); setCat(true, ids[(ids.indexOf(kitty.coat) + 1) % ids.length], true); }
-        else setCat(!kitty.on, undefined, true);
-        return;
-      }
+    if (e.ctrlKey || e.metaKey || e.altKey) return;
+    const menu = AW.menu;
+    if (e.key === "Escape") {
+      if (menu && menu.isOpen()) { e.preventDefault(); menu.close(); }
+      return;
     }
-    if (!cfg.devKeys) return;
-    const k = e.key.toLowerCase();
-    if ("dwcnbp".includes(k) && k.length === 1) live.forceMock = true; // mock keys act on mock data
-    if (/^[1-9]$/.test(k) && +k <= themes.length) { live.userTheme = true; switchTheme(+k - 1); }
-    else if (k === "t") { live.userTheme = true; switchTheme(themeIdx + 1); }
-    else if (k === "m") {
-      const order = [null, "work", "ambient"];
-      modeState.override = order[(order.indexOf(modeState.override) + 1) % 3];
-      modeState.overrideSince = simNow(); modeState.elapsedOverride = null; modeState.elapsedNudge = 0;
-    }
-    else if (k === "]") modeState.elapsedNudge += 1800;
-    else if (k === "[") modeState.elapsedNudge -= 1800;
-    else if (k === "0") modeState.elapsedNudge = 0;
-    else if (k === "d") mock.heartbeatDown = !mock.heartbeatDown;
-    else if (k === "w") mock.weatherIdx = (mock.weatherIdx + 1) % WEATHER.length;
-    else if (k === "c") { mock.calendarOn = !mock.calendarOn; calendarAnchor = null; }
-    else if (k === "n") { const o = ["calm", "drift", "warning"]; mock.financeMood = o[(o.indexOf(mock.financeMood) + 1) % 3]; }
-    else if (k === "b") mock.newsIdx = (mock.newsIdx + 1) % NEWS.length;
-    else if (k === "p") { mock.musicIdx = (mock.musicIdx + 1) % NOWPLAYING.length; mock.musicAt = Date.now(); }
-    else if (k === "l" && live.url) live.forceMock = !live.forceMock;
-    else if (k === "h") hudOn = !hudOn;
-    else if (k === "f") { document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen(); }
+    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const act = { m: () => menu && menu.toggle(), ",": () => stepTheme(-1), ".": () => stepTheme(1),
+      n: cyclePanel, b: toggleMode }[k];
+    if (!act) return;
+    e.preventDefault(); // inside the menu, a focused list must not also type-ahead on these
+    if (!e.repeat) act();
+    if (menu && menu.isOpen()) menu.sync();
   });
+
+  // ---------------------------------------------------------------- controls (the menu's API)
+  // Everything the menu shows and changes, in one place. Choices made here are user choices: they win over hello,
+  // and sound, boost and the cat are remembered on the device.
+  function fullscreen() {
+    const p = document.fullscreenElement ? document.exitFullscreen() : document.documentElement.requestFullscreen();
+    if (p && p.catch) p.catch(() => {});
+  }
+  const preset = (list, idxKey, after) => ({
+    names: list.map((x) => x.name),
+    get: () => list[mock[idxKey]].name,
+    // picking a mock state switches a live wall to mock, so every state stays reachable
+    set(n) { const i = list.findIndex((x) => x.name === n); if (i < 0) return false; live.forceMock = true; mock[idxKey] = i; if (after) after(); return true; },
+  });
+  const FIN_MOODS = ["calm", "drift", "warning"];
+  AW.controls = {
+    themes: () => themes.map((t) => ({ id: t.id, name: t.name || t.id })),
+    theme: () => (themes[shownTheme()] ? themes[shownTheme()].id : null),
+    setTheme: pickTheme, stepTheme,
+    // mode: what the wall shows (or is exhaling to) and whether that is forced
+    mode: () => ({ mode: modeState.override || scheduledMode(simNow()), override: modeState.override }),
+    setMode, toggleMode,
+    panels: PANELS, panel: openPanel, showPanel: (p) => askPanel(p), closePanel: dismissPanel, stepPanel: cyclePanel,
+    sound: () => { const a = audio(); return a ? { on: a.enabled(), locked: a.locked(), volume: a.volume() } : null; },
+    toggleSound, setVolume: (v) => setVolume(v, true),
+    boost: () => boost.level, boostNames: BOOST_NAMES, setBoost: (l) => setBoost(l, true),
+    cat: () => ({ on: kitty.on, coat: kitty.coat }), coats: CAT_COATS,
+    setCat: (on, coat) => setCat(on, coat, true),
+    fullscreen, isFullscreen: () => !!document.fullscreenElement,
+    // the developer section (config devMenu): mock data states, the evening clock, the HUD
+    dev: !cfg.devMenu ? null : {
+      live: () => ({ available: !!live.url, mock: !live.url || live.forceMock }),
+      setMock(on) { if (live.url) live.forceMock = !!on; },
+      hud: () => hudOn, setHud(on) { hudOn = !!on; },
+      weather: preset(WEATHER, "weatherIdx"),
+      news: preset(NEWS, "newsIdx"),
+      music: preset(NOWPLAYING, "musicIdx", () => { mock.musicAt = Date.now(); }),
+      finance: { names: FIN_MOODS, get: () => mock.financeMood,
+        set(n) { if (!FIN_MOODS.includes(n)) return false; live.forceMock = true; mock.financeMood = n; return true; } },
+      meeting: preset(MEETINGS, "calendarIdx", () => { calendarAnchor = null; }),
+      hostDown: () => mock.heartbeatDown, setHostDown(on) { live.forceMock = true; mock.heartbeatDown = !!on; },
+      // ambient time: move the evening on (watch the overgrowth, the fire burn down) or back; 0 resets
+      evening: () => modeState.elapsedNudge / 60,
+      nudgeEvening(min) { if (min === 0) modeState.elapsedNudge = 0; else modeState.elapsedNudge += min * 60; },
+    },
+  };
 
   // ---------------------------------------------------------------- boot
   AW.boot = () => {
@@ -977,7 +1033,7 @@ window.AW = window.AW || {};
     }
   };
   AW._debug = {
-    mock, modeState, solar, sunTimes, themes, live, source, NEWS, WEATHER, NOWPLAYING, MOCK_PANELS,
+    mock, modeState, solar, sunTimes, themes, live, source, NEWS, WEATHER, NOWPLAYING, MEETINGS, MOCK_PANELS,
     overlay: ov, overlayPerf: ovPerf, command, project,
     // sound plumbing: override (levels for tests), levels / from (last fed), user / userVol; engine state, meter
     audio: Object.assign(snd, {

@@ -1189,7 +1189,10 @@
     if (a > 0.004) {
       const y = H * 0.585 + 36 * S * b;
       const gap = 18 * S;
-      txt(ctx, "NEXT // " + title, W / 2 - gap, y, 30 * S, col, a * 0.6, 2, 5 * S, 3 * S);
+      // right-aligned to the divider, it must stop short of the left edge: a long title shrinks, then is cut
+      const fit = U.fitLine("NEXT // " + title, W / 2 - gap - 0.05 * W, 30 * S,
+        (s, px) => U.textWidth(s, `${Math.round(px)}px ${MONO}`, 3 * S), { key: "cyberpunk-cal" });
+      txt(ctx, fit.text, W / 2 - gap, y, fit.px, col, a * 0.6, 2, 5 * S, 3 * S);
       txt(ctx, "T-" + U.fmtMinutes(m).toUpperCase(), W / 2 + gap, y, 30 * S, b > 0.004 ? col : C.gold, a * (m < 15 ? 0.95 : 0.78), 0, (m < 15 ? 10 : 6) * S, 3 * S);
       // separator and the fuse: a hairline that burns down over the last hour, minute ticks along it
       ctx.globalAlpha = a * 0.4; ctx.strokeStyle = U.rgba(col, 1); ctx.lineWidth = 1 * S;
@@ -1212,7 +1215,9 @@
     // ambient: a whisper only when it is close
     if (m < 30 && b > 0.01) {
       const wa = 0.3 * U.smoothstep(0.5, 1, b);
-      txt(ctx, (cal.title || "").toLowerCase() + "  ·  " + U.fmtMinutes(m), W / 2, clockY + H * 0.11, 22 * S, C.amber, wa, 1, 3 * S, 2 * S);
+      const t = U.fitLine((cal.title || "").toLowerCase(), 0.3 * W, 22 * S, (s, px) => U.textWidth(s, `${Math.round(px)}px ${MONO}`, 2 * S),
+        { key: "cyberpunk-whisper", minScale: 1 });
+      txt(ctx, t.text + "  ·  " + U.fmtMinutes(m), W / 2, clockY + H * 0.11, 22 * S, C.amber, wa, 1, 3 * S, 2 * S);
     }
   }
 

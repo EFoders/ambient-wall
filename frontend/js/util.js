@@ -131,10 +131,12 @@ window.AW = window.AW || {};
     return m ? `${h} h ${m} min` : `${h} h`;
   };
   // Trim text to fit maxWidth px in ctx's current font, cutting at a word boundary and adding an ellipsis.
-  // Without ctx, falls back to maxWidth as a character count.
+  // ctx may also be a function (s) -> width (a theme's own measure: letter-spacing, small caps). Without ctx,
+  // falls back to maxWidth as a character count.
   U.ellipsize = (text, maxWidth, ctx) => {
     if (!text) return "";
-    const fits = (s) => (ctx ? ctx.measureText(s).width : s.length) <= maxWidth;
+    const width = typeof ctx === "function" ? ctx : ctx ? (s) => ctx.measureText(s).width : (s) => s.length;
+    const fits = (s) => width(s) <= maxWidth;
     if (fits(text)) return text;
     const words = text.split(/\s+/);
     let out = "";
@@ -145,6 +147,37 @@ window.AW = window.AW || {};
     }
     if (!out) { out = text; while (out.length > 1 && !fits(out + "…")) out = out.slice(0, -1); }
     return out.replace(/[\s,;:.-]+$/, "") + "…";
+  };
+  // Fit one line of text (a meeting title, say) into maxW: first let the font shrink, down to minScale of px,
+  // then cut at a word with an ellipsis at that smallest size. measure(s, px) -> width in px, in the theme's own
+  // font. Returns { text, px, scale } (scale = px / the px asked for). Cached by (key, text, maxW, px), so a theme
+  // can call it every frame; pass a key per call site, since two sites measure in different fonts.
+  // Width of s in a CSS font with letter-spacing (px), measured the way the themes' sprites measure it (the
+  // trailing letter-space does not count).
+  let measureCtx = null;
+  U.textWidth = (s, font, spacingPx = 0) => {
+    if (!measureCtx) measureCtx = document.createElement("canvas").getContext("2d");
+    const c = measureCtx, ls = "letterSpacing" in c;
+    c.font = font;
+    if (ls) c.letterSpacing = `${spacingPx}px`;
+    const w = c.measureText(s).width - (ls ? spacingPx : 0) + (ls ? 0 : spacingPx * Math.max(0, s.length - 1));
+    if (ls) c.letterSpacing = "0px";
+    return w;
+  };
+  const fitCache = new Map();
+  U.fitLine = (text, maxW, px, measure, opts = {}) => {
+    const str = String(text == null ? "" : text), minScale = opts.minScale == null ? 0.8 : opts.minScale;
+    const key = `${opts.key || ""}|${str}|${Math.round(maxW)}|${px.toFixed(2)}|${minScale}`;
+    let r = fitCache.get(key);
+    if (r) return r;
+    const w = str ? measure(str, px) : 0;
+    if (w <= maxW || maxW <= 0) r = { text: str, px };
+    else if (w * minScale <= maxW) r = { text: str, px: px * (maxW / w) * 0.995 };
+    else { const p2 = px * minScale; r = { text: U.ellipsize(str, maxW, (s) => measure(s, p2)), px: p2 }; }
+    r.scale = r.px / px;
+    fitCache.set(key, r);
+    if (fitCache.size > 300) fitCache.delete(fitCache.keys().next().value);
+    return r;
   };
   U.fmtAgo = (d, now) => {
     const min = (now - d) / 60000;

@@ -89,9 +89,11 @@ def _attach_errors(pg):
 def _page_factory(browser):
     pages = []
 
-    def make(query="", base=FILE_URL, w=1280, h=720, wait=600):
+    def make(query="", base=FILE_URL, w=1280, h=720, wait=600, init=None):
         pg = _attach_errors(browser.new_page(viewport={"width": w, "height": h}, timezone_id=TZ))
         pages.append(pg)
+        if init:
+            pg.add_init_script(init)   # runs before any page script (e.g. to change AW.config as config.js sets it)
         sep = "?" if query and "?" not in base else ("&" if query else "")
         pg.goto(base + sep + query)
         pg.wait_for_function("window.AW && AW._debug && window.__AW_FRAME")

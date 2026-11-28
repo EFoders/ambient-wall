@@ -2209,7 +2209,10 @@
       if (next && calA > 0.004) {
         const mins = next.minutesUntil, soon = U.smoothstep(20, 5, mins);
         const y = 0.705 * H + sink;
-        text(ctx, `NEXT  ·  ${String(next.title).toUpperCase()}`, lx, y, { px: 0.021 * H, font: "mono", spacing: 0.2, color: C.coldDim, glow: 3, core: 0.95 }, "left", calA);
+        // the left column stops short of the fire and the ledger: a long title shrinks, then is cut
+        const fit = U.fitLine(`NEXT  ·  ${String(next.title).toUpperCase()}`, 0.31 * W, 0.021 * H,
+          (s, px) => U.textWidth(s, `400 ${Math.round(px)}px ${MONO}`, 0.2 * px), { key: "campfire-cal" });
+        text(ctx, fit.text, lx, y, { px: fit.px, font: "mono", spacing: 0.2, color: C.coldDim, glow: 3, core: 0.95 }, "left", calA);
         text(ctx, mins < 1 ? "now" : `in ${U.fmtMinutes(mins)}`, lx, y + 0.056 * H,
           { px: 0.05 * H, weight: 300, color: soon > 0.5 ? C.frost : C.cold, glow: soon > 0.5 ? 9 : 6, core: 0.92 }, "left", calA);
         const len = 0.15 * W * U.clamp(mins / 60, 0.05, 1);
@@ -2370,7 +2373,9 @@
         const wa = ambA * od;
         let wy = clY + 0.105 * H;
         if (next && next.minutesUntil < 30) {
-          text(ctx, `${next.title}  ·  ${U.fmtMinutes(next.minutesUntil)}`, clX, wy,
+          const t = U.fitLine(String(next.title), 0.3 * W, 0.028 * H, (s, px) => U.textWidth(s, `italic 400 ${Math.round(px)}px ${SERIF}`),
+            { key: "campfire-whisper", minScale: 1 });
+          text(ctx, `${t.text}  ·  ${U.fmtMinutes(next.minutesUntil)}`, clX, wy,
             { px: 0.028 * H, font: "serif", italic: true, color: C.whisper, glow: 4, core: 0.85 }, "center", wa * 0.45);
           wy += 0.045 * H;
         }

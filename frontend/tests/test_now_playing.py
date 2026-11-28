@@ -53,14 +53,16 @@ def test_music_url_param(open_page, param, want):
         assert np(pg)["progressMs"] == p0  # frozen
 
 
-def test_p_cycles_presets(open_page):
+def test_dev_music_presets(open_page):
     pg = open_page(WORK + "&hud=1")
+    assert pg.evaluate("AW.controls.dev.music.names") == ["playing", "paused", "long", "none"]
     seq = []
-    for _ in range(5):
+    for name in ["playing", "paused", "long", "none"]:
+        pg.evaluate(f"AW.controls.dev.music.set({name!r})")
         seq.append(kind(np(pg)))
-        pg.keyboard.press("p")
-    assert seq == ["playing", "paused", "long", None, "playing"]
-    pg.wait_for_timeout(80)  # the last press left it on paused (0:47 of 2:05)
+    assert seq == ["playing", "paused", "long", None]
+    pg.evaluate("AW.controls.dev.music.set('paused')")
+    pg.wait_for_timeout(80)  # paused at 0:47 of 2:05
     assert "music paused 0:47/2:05" in pg.evaluate("document.getElementById('hud').textContent")
 
 
@@ -157,8 +159,8 @@ def test_project_without_ts_uses_local_clock(open_page):
     assert r["d"] is True and "nowPlaying" in r["keys"] and "news" in r["keys"]
 
 
-def test_p_on_a_live_wall_switches_to_mock(open_page, fake):
+def test_music_preset_on_a_live_wall_switches_to_mock(open_page, fake):
     pg = live_page(open_page, fake)
-    pg.keyboard.press("p")
+    pg.evaluate("AW.controls.dev.music.set('paused')")
     assert pg.evaluate("AW._debug.source()") == "mock"
-    assert kind(np(pg)) == "paused"  # the mock preset after one P
+    assert kind(np(pg)) == "paused"

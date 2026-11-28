@@ -1,4 +1,4 @@
-"""The cat (js/cat.js + core.js): K / Shift+K / ?cat= / hello / set_cat switch it, frame.cat fades, and every
+"""The cat (js/cat.js + core.js): the menu / ?cat= / hello / set_cat switch it, frame.cat fades, and every
 registered theme places it in its ambient scene: drawn by night and by day, on screen, a sensible size, visible
 against the scene, inside the brightness rules, and gone from the work face at night."""
 import time
@@ -47,9 +47,15 @@ def test_off_by_default(open_page):
     assert real_errors(pg) == []
 
 
-def test_k_toggles_fades_and_is_remembered(open_page):
+def cat_button(pg):
+    if not pg.evaluate("AW.menu.isOpen()"):
+        pg.keyboard.press("m")
+    return pg.locator("#aw-menu").get_by_role("button", name="Cat", exact=True)
+
+
+def test_menu_toggles_fades_and_is_remembered(open_page):
     pg = open_page("mode=ambient")
-    pg.keyboard.press("k")
+    cat_button(pg).click()
     assert cat(pg)["on"] is True
     pg.wait_for_timeout(250)
     a = cat(pg)["frame"]["a"]
@@ -59,28 +65,28 @@ def test_k_toggles_fades_and_is_remembered(open_page):
     pg.wait_for_function("window.AW && AW._debug && window.__AW_FRAME")
     c = cat(pg)
     assert c["on"] is True and c["user"] is True and c["frame"]["a"] == 1   # on at load: already there
-    pg.keyboard.press("k")
+    cat_button(pg).click()
     assert poll(pg, "window.__AW_FRAME.cat === null", timeout=3)
 
 
-def test_shift_k_cycles_coats_and_turns_on(open_page):
+def test_menu_picks_the_coat_and_turns_it_on(open_page):
     pg = open_page("mode=ambient")
     ids = pg.evaluate("AW.cat.COAT_IDS")
     assert ids[0] == "tabby" and len(ids) == 8
     assert pg.evaluate("AW._debug.cat.coats") == ids         # core's copy of the list matches cat.js
-    pg.keyboard.press("Shift+K")
+    cat_button(pg)
+    coat = pg.locator("#aw-menu").get_by_label("Cat coat", exact=True)
+    assert [o.get_attribute("value") for o in coat.locator("option").all()] == ids
+    coat.select_option("siamese")
     c = cat(pg)
-    assert c["on"] is True and c["coat"] == ids[1]
-    for _ in range(len(ids) - 1):
-        pg.keyboard.press("Shift+K")
-    assert cat(pg)["coat"] == "tabby"                     # wrapped
+    assert c["on"] is True and c["coat"] == "siamese" and c["user"] is True
 
 
-def test_k_works_with_dev_keys_off(open_page):
+def test_k_is_no_longer_a_key(open_page):
     pg = open_page("mode=ambient")
-    pg.evaluate("AW.config.devKeys = false")
-    pg.keyboard.press("k")
-    assert cat(pg)["on"] is True
+    pg.keyboard.press("k"); pg.keyboard.press("Shift+K")
+    c = cat(pg)
+    assert c["on"] is False and c["coat"] == "tabby"
 
 
 @pytest.mark.parametrize("q, on, coat", [("cat=1", True, "tabby"), ("cat=0", False, "tabby"),
@@ -156,7 +162,7 @@ def test_k_beats_a_later_hello(open_page, fake):
     fake.ctl(display={"cat": True})
     pg = open_page("mode=ambient", base=fake.base + "/", wait=0)
     assert poll(pg, "AW._debug.cat.on === true", timeout=10)
-    pg.keyboard.press("k")                                 # the user turns it off on the wall
+    pg.evaluate("AW.controls.setCat(false)")              # the user turns it off on the wall (the menu)
     before = fake.ctl()["connects"]
     fake.ctl(kick=True)
     end = time.time() + 10

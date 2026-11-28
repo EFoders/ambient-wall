@@ -160,10 +160,10 @@ def test_nothing_plays_while_disabled(audio_page):
     s = state(pg)
     assert s["context"] == "none" and s["active"] == [] and s["cues"] == {}
     # on, then off again: master to 0, layers torn down, clock suspended (no CPU)
-    pg.keyboard.press("s")
+    pg.evaluate("AW.controls.toggleSound()")
     assert poll(pg, RUNNING, timeout=5)
     assert poll(pg, "AW.audio.state().active.length === 2", timeout=3)
-    pg.keyboard.press("s")
+    pg.evaluate("AW.controls.toggleSound()")
     s = state(pg)
     assert s["enabled"] is False and s["master"] == 0
     assert poll(pg, "AW.audio.state().context === 'suspended'", timeout=3)
@@ -193,7 +193,7 @@ def test_work_mode_is_silent_then_the_exhale_brings_it_in(audio_page):
     assert s["master"] == 0 and s["active"] == [], s  # sound_work 0: silent, and no layer even built
     assert meter(pg, 400)["rms"] < 1e-5
     pg.evaluate("AW.config.mode.transitionSeconds = 3")
-    pg.keyboard.press("m")  # ?mode=work -> forced ambient: the exhale
+    pg.keyboard.press("b")  # ?mode=work -> forced ambient: the exhale
     seen = []
     for _ in range(12):
         seen.append(pg.evaluate("[__AW_FRAME.blend, AW.audio.state().master]"))
@@ -205,7 +205,7 @@ def test_work_mode_is_silent_then_the_exhale_brings_it_in(audio_page):
     assert meter(pg, 500)["rms"] > 1e-3
     # sound_work: the work level is a fraction of the ambient one
     pg.evaluate("AW.config.display.sound_work = 0.4")
-    pg.keyboard.press("m")  # forced ambient -> schedule (11:20 on a weekday: work)
+    pg.keyboard.press("b")  # forced ambient -> work, which is what the schedule says (11:20 on a weekday)
     assert poll(pg, "Math.abs(AW.audio.state().master - 0.1) < 1e-3", timeout=5), state(pg)
     assert real_errors(pg) == []
 
@@ -244,7 +244,7 @@ def test_default_soundscape_drives_the_engine(audio_page):
     s = state(pg)
     assert s["layers"]["rain"]["active"] and s["layers"]["room"]["active"] and not s["layers"]["birds"]["active"]
     assert pg.evaluate("AW._debug.audio.from") == "default"
-    pg.keyboard.press("w")  # rain -> storm
+    pg.evaluate("AW.controls.dev.weather.set('storm')")
     assert poll(pg, "AW.audio.state().layers.rain.target > 0.8", timeout=3)
 
 
@@ -258,7 +258,7 @@ def test_storm_schedules_thunder(audio_page):
     assert poll(pg, "(AW.audio.state().cues.thunder || 0) >= 1", timeout=3)
     gap = pg.evaluate("AW.audio.storm.next - __AW_FRAME.t")
     assert 18 < gap <= 60, gap
-    pg.keyboard.press("w")  # storm -> snow: no more thunder
+    pg.evaluate("AW.controls.dev.weather.set('snow')")  # no more thunder
     assert poll(pg, "AW.audio.storm.next === null", timeout=3)
 
 
@@ -282,17 +282,24 @@ def test_theme_soundscape_replaces_the_default(audio_page):
 
 
 # ---------------------------------------------------------------- controls
-def test_s_key_unlocks_and_toggles(gesture_page):
+def sound_button(pg):
+    if not pg.evaluate("AW.menu.isOpen()"):
+        pg.keyboard.press("m")
+    return pg.locator("#aw-menu").get_by_role("button", name="Sound", exact=True)
+
+
+def test_menu_sound_button_unlocks_and_toggles(gesture_page):
     pg = gesture_page(AMB + "&hud=1")
     assert state(pg)["context"] == "none"
-    pg.keyboard.press("s")  # off: the first S both unlocks and enables
+    sound_button(pg).click()  # off: the first click both unlocks and enables
     assert poll(pg, RUNNING, timeout=5), state(pg)
     assert state(pg)["enabled"] is True
     assert "sound on 50%" in pg.evaluate("document.getElementById('hud').textContent")
-    pg.keyboard.press("s")
+    assert sound_button(pg).text_content() == "On"
+    sound_button(pg).click()
     assert state(pg)["enabled"] is False
     assert poll(pg, "AW.audio.state().context === 'suspended'", timeout=3)
-    pg.keyboard.press("s")
+    sound_button(pg).click()
     assert poll(pg, RUNNING, timeout=3) and state(pg)["enabled"] is True
     assert pg.evaluate("AW._debug.audio.user") is True
 
@@ -302,7 +309,7 @@ def test_url_sound_locked_shows_hint_until_a_gesture(gesture_page):
     s = state(pg)
     assert s["enabled"] is True and s["locked"] is True and s["context"] == "suspended", s
     assert pg.evaluate("getComputedStyle(document.getElementById('hint')).display") == "block"
-    assert "press any key or click" in pg.evaluate("document.getElementById('hint').textContent")
+    assert "click or press a key" in pg.evaluate("document.getElementById('hint').textContent")
     assert "sound locked" in pg.evaluate("document.getElementById('hud').textContent")
     pg.mouse.click(30, 30)
     assert poll(pg, RUNNING, timeout=3)
@@ -310,32 +317,33 @@ def test_url_sound_locked_shows_hint_until_a_gesture(gesture_page):
     assert state(pg)["enabled"] is True
 
 
-def test_s_while_locked_unlocks_without_turning_off(gesture_page):
+def test_sound_button_while_locked_unlocks_without_turning_off(gesture_page):
     pg = gesture_page(AMB + "&sound=1", wait=700)
     assert state(pg)["locked"] is True
-    pg.keyboard.press("s")
+    sound_button(pg).click()
     assert poll(pg, RUNNING, timeout=3)
     assert state(pg)["enabled"] is True
 
 
-def test_plus_minus_volume(open_page):
+def test_menu_volume(open_page):
     pg = open_page(AMB)
     vol = lambda: pg.evaluate("AW.audio.volume()")
     assert vol() == 0.5
-    pg.keyboard.type("+")
-    assert vol() == 0.6
-    pg.keyboard.press("Equal")  # the unshifted + key
-    assert vol() == 0.7
-    pg.keyboard.type("-")
-    assert vol() == 0.6
-    for _ in range(8):
-        pg.keyboard.type("+")
+    pg.keyboard.press("m")
+    slider = pg.locator("#aw-menu").get_by_label("Volume", exact=True)
+    assert slider.input_value() == "50"
+    slider.fill("60")
+    assert abs(vol() - 0.6) < 1e-9
+    slider.focus()
+    pg.keyboard.press("ArrowRight")  # the slider's own keys, in steps of 5
+    assert abs(vol() - 0.65) < 1e-9
+    slider.fill("100")
     assert vol() == 1.0
-    for _ in range(14):
-        pg.keyboard.type("-")
+    slider.fill("0")
     assert vol() == 0.0
     assert pg.evaluate("AW._debug.audio.userVol") is True
-    pg.keyboard.press("Control+Equal")  # browser zoom, not ours
+    pg.locator("body").click(position={"x": 900, "y": 400})  # close the menu
+    pg.keyboard.type("+")  # no volume keys any more
     assert vol() == 0.0
     assert real_errors(pg) == []
 
@@ -358,7 +366,7 @@ def test_hello_sound_settings(audio_page, fake):
     assert pg.evaluate("AW.config.display.sound_work") == 0.2
     assert poll(pg, "Math.abs(AW.audio.state().master - 0.09 * 0.2) < 1e-4", timeout=3), state(pg)  # 0.3^2 x work 0.2
     # the user turns it off; a reconnect (hello again) does not turn it back on
-    pg.keyboard.press("s")
+    pg.evaluate("AW.controls.toggleSound()")
     before = fake.ctl()["connects"]
     fake.ctl(kick=True)
     end = time.time() + 10

@@ -151,12 +151,12 @@ def test_command_set_mode(open_page, fake):
     assert real_errors(pg) == []
 
 
-# ---------------------------------------------------------------- O key in live mode
-def test_o_key_fetches_ask_locally(open_page, fake):
+# ---------------------------------------------------------------- N key in live mode
+def test_n_key_fetches_ask_locally(open_page, fake):
     a = live_page(open_page, fake)
     b = live_page(open_page, fake)
     asks0 = fake.ctl()["asks"]["forecast"]
-    a.keyboard.press("o")
+    a.keyboard.press("n")
     assert poll(a, "AW._debug.overlay.panel === 'forecast' && AW._debug.overlay.origin === 'ask'", timeout=5)
     d = a.evaluate("AW._debug.overlay.data")
     assert d["title"] == "Fake forecast" and d["days"][0]["label"] == "Tonight" and d["days"][0]["hiC"] is None
@@ -164,35 +164,35 @@ def test_o_key_fetches_ask_locally(open_page, fake):
     assert fake.ctl()["asks"]["forecast"] == asks0 + 1
     a.wait_for_timeout(300)
     assert a.evaluate("AW.overlay.info.rows") == 7  # a null hiC column still renders
-    assert b.evaluate("__AW_FRAME.overlay") is None, "O must not broadcast"
+    assert b.evaluate("__AW_FRAME.overlay") is None, "N must not broadcast"
     assert real_errors(a) == [] and real_errors(b) == []
 
 
-def test_o_key_skips_unavailable_panels(open_page, fake):
+def test_n_key_skips_unavailable_panels_then_closes(open_page, fake):
     fake.ctl(avail={"calendar": False, "pulse": False})
     pg = live_page(open_page, fake)
     seen = []
-    for _ in range(4):
-        pg.keyboard.press("o")
+    for _ in range(5):
+        pg.keyboard.press("n")
         pg.wait_for_timeout(400)
-        seen.append(pg.evaluate("AW._debug.overlay.panel"))
-    assert seen == ["forecast", "finance", "news", "warnings"], seen
+        seen.append(pg.evaluate("AW.controls.panel()"))
+    assert seen == ["forecast", "finance", "news", "warnings", None], seen
 
 
-def test_o_key_falls_back_to_mock_when_ask_fails(open_page, fake):
+def test_n_key_falls_back_to_mock_when_ask_fails(open_page, fake):
     fake.ctl(ask_fail=True)
     pg = live_page(open_page, fake)
-    pg.keyboard.press("o")
+    pg.keyboard.press("n")
     assert poll(pg, "AW._debug.overlay.panel === 'forecast'", timeout=6)
     r = pg.evaluate("({o: AW._debug.overlay.origin, t: AW._debug.overlay.data.title, n: AW._debug.overlay.data.days.length})")
     assert r == {"o": "mock (ask failed)", "t": "7-day forecast", "n": 7}, r
     assert real_errors(pg) == [] or all("500" in e for e in real_errors(pg))  # the browser logs the failed GET
 
 
-def test_o_key_null_answer_shows_quiet_line(open_page, fake):
+def test_n_key_null_answer_shows_quiet_line(open_page, fake):
     fake.ctl(ask={"forecast": None})
     pg = live_page(open_page, fake)
-    pg.keyboard.press("o")
+    pg.keyboard.press("n")
     assert poll(pg, "AW._debug.overlay.panel === 'forecast' && AW._debug.overlay.origin === 'ask'", timeout=5)
     pg.wait_for_timeout(200)
     assert pg.evaluate("AW.overlay.info.empty") is True
@@ -205,17 +205,22 @@ def test_url_show_fetches_in_live_mode(open_page, fake):
     assert pg.evaluate("AW._debug.overlay.data.title") == "Fake pulse"
 
 
-def test_mock_keys_and_l_on_a_live_wall(open_page, fake):
+def test_mock_controls_and_live_switch_on_a_live_wall(open_page, fake):
     pg = live_page(open_page, fake)
-    pg.keyboard.press("d")
+    assert pg.evaluate("AW.controls.dev.live()") == {"available": True, "mock": False}
+    pg.evaluate("AW.controls.dev.setHostDown(true)")   # a mock state switches the wall to mock
     assert pg.evaluate("AW._debug.source()") == "mock"
     pg.wait_for_timeout(80)
     assert pg.evaluate("__AW_FRAME.signals.heartbeat[0].up") is False
-    pg.keyboard.press("l")
+    # the menu's Data row: Live / Mock
+    pg.keyboard.press("m")
+    menu = pg.locator("#aw-menu")
+    menu.locator("summary").click()
+    menu.get_by_role("button", name="Live", exact=True).click()
     assert poll(pg, LIVE, timeout=2)
-    pg.keyboard.press("l")
+    menu.get_by_role("button", name="Mock", exact=True).click()
     assert pg.evaluate("AW._debug.source()") == "mock"
-    pg.keyboard.press("o")  # forced mock: panels come from the mocks, no fetch
+    pg.keyboard.press("n")  # forced mock: panels come from the mocks, no fetch
     assert pg.evaluate("AW._debug.overlay.origin") == "mock"
 
 

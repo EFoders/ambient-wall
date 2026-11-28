@@ -2349,7 +2349,10 @@
         const a = wA(2), mins = next.minutesUntil;
         const soon = U.smoothstep(20, 5, mins);
         const y = 0.795 * H + wS(2);
-        text(ctx, String(next.title).toUpperCase(), lx, y, { px: 0.034 * H, spacing: 0.22, color: C.tealDim, glow: 3, core: 0.95 }, "left", 1, a * 0.95);
+        // the left column ends before the host sprouts: a long title shrinks, then is cut
+        const fit = U.fitLine(String(next.title).toUpperCase(), 0.28 * W, 0.034 * H,
+          (s, px) => U.textWidth(s, `400 ${Math.round(px)}px ${SANS}`, 0.22 * px), { key: "nature-cal", minScale: 0.7 });
+        text(ctx, fit.text, lx, y, { px: fit.px, spacing: 0.22, color: C.tealDim, glow: 3, core: 0.95 }, "left", 1, a * 0.95);
         text(ctx, mins < 1 ? "now" : `in ${U.fmtMinutes(mins)}`, lx, y + 0.058 * H,
           { px: 0.052 * H, weight: 300, color: soon > 0.5 ? C.frost : C.teal, glow: soon > 0.5 ? 9 : 6, core: 0.92 }, "left", 1, a);
         const len = 0.14 * W * U.clamp(mins / 60, 0.06, 1);
@@ -2529,7 +2532,9 @@
         drawMist(ctx, mistA, mistB, t, ambA * (0.035 + 0.075 * WX.fog) * (0.6 + 0.4 * (1 - light)) * nightK, dusk, 0.8, 1.0, -3.5 - WX.wind * 10, 0.37);
         if (G) drawMist(ctx, mistDay, mistDay, t, ambA * dk * (0.03 + 0.2 * WX.fog) * (0.6 + 0.4 * G.bri), 0, 0.78, 1.0, -3.5 - WX.wind * 10, 0.37);
         if (next && next.minutesUntil < 30) {
-          text(ctx, `${next.title}  ·  ${U.fmtMinutes(next.minutesUntil)}`, clockA.x, 0.712 * H,
+          const t = U.fitLine(String(next.title), 0.3 * W, 0.022 * H, (s, px) => U.textWidth(s, `300 ${Math.round(px)}px ${SANS}`),
+            { key: "nature-whisper", minScale: 1 });
+          text(ctx, `${t.text}  ·  ${U.fmtMinutes(next.minutesUntil)}`, clockA.x, 0.712 * H,
             { px: 0.022 * H, weight: 300, color: C.amber, glow: 4, core: 0.85 }, "center", 1, ambA * 0.42 * dimK);
         }
         // a critical headline whispers once, faintly, in ember under the stone's time

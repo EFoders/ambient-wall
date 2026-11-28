@@ -2578,9 +2578,13 @@
         const y = 0.565 * H - (1 - cA / ov) * 0.03 * H, px = 0.034 * H;
         const when = mins < 1 ? "now" : `in ${U.fmtMinutes(mins)}`;
         const s1 = sprite("NEXT", { px: px * 0.62, spacing: 0.3, color: C.steelDim, glow: 3, core: 0.85 });
-        const s2 = sprite(String(next.title).toUpperCase(), { px, spacing: 0.16, color: C.steel, glow: 7, core: 0.9 });
         const s3 = sprite(when, { px: px * 0.95, style: "italic", color: soon > 0.5 ? C.steel : C.steelMid, glow: 6, core: 0.9 });
-        const gap = px * 0.9, tot = s1.tw + s2.tw + s3.tw + gap * 4;
+        const gap = px * 0.9;
+        // the line stays inside the window: a long title shrinks, then is cut
+        const fit = U.fitLine(String(next.title).toUpperCase(), 0.9 * V.span - s1.tw - s3.tw - gap * 4, px,
+          (s, p) => U.textWidth(s, ` 400 ${Math.round(p)}px ${SERIF}`, 0.16 * p), { key: "tower-cal", minScale: 0.75 });
+        const s2 = sprite(fit.text, { px: fit.px, spacing: 0.16, color: C.steel, glow: 7, core: 0.9 });
+        const tot = s1.tw + s2.tw + s3.tw + gap * 4;
         let x = V.cx - tot / 2;
         drawSprite(ctx, s1, x, y + px * 0.05, "left", 1, cA * 0.85); x += s1.tw + gap;
         ctx.fillStyle = U.rgba(U.safe(C.steelDim), 0.8 * cA); ctx.beginPath(); ctx.arc(x, y, 2 * LWU, 0, TAU); ctx.fill(); x += gap;
@@ -3185,7 +3189,11 @@
       const next = S.calendar && S.calendar.next;
       if (next && next.minutesUntil < 30) {
         const wA = U.smoothstep(0.6, 1, b) * ov;
-        text(ctx, `${next.title}  ·  ${U.fmtMinutes(next.minutesUntil)}`, V.cx - 0.27 * H, V.plateY, { px: 0.024 * H, style: "italic", color: C.amber, glow: 4, core: 0.8 }, "right", 1, wA * 0.55);
+        const wo = { px: 0.024 * H, style: "italic", color: C.amber, glow: 4, core: 0.8 };
+        const tail = `  ·  ${U.fmtMinutes(next.minutesUntil)}`, fnt = (p) => `italic 400 ${Math.round(p)}px ${SERIF}`;
+        const room = Math.min(0.3 * W, V.cx - 0.27 * H - 0.03 * W) - U.textWidth(tail, fnt(wo.px));
+        const t = U.fitLine(String(next.title), room, wo.px, (s2, p) => U.textWidth(s2, fnt(p)), { key: "tower-whisper", minScale: 1 });
+        text(ctx, t.text + tail, V.cx - 0.27 * H, V.plateY, wo, "right", 1, wA * 0.55);
       }
       ctx.globalAlpha = 1;
       // sound cues from what was drawn: the flash, the hour, dusk, the comet, the arcane windows

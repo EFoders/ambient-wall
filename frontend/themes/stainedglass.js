@@ -1218,6 +1218,33 @@
     ctx.lineWidth = 1; ctx.strokeStyle = U.rgba(c, 0.6 * a); ctx.stroke();
   }
 
+  // The meeting title in the narrow column beside the window: one line (shrinking a little) when it fits beside
+  // the countdown; otherwise two lines at a smaller size, the first filling the column, the second the rest
+  // (cut at a word if even that runs out) beside the countdown. { l1 (or ""), l2, px }, cached per title and room.
+  const CL = { key: "", v: null };
+  function calLines(title, room1, room2) {
+    const key = `${title}|${Math.round(room1)}|${Math.round(room2)}|${H}`;
+    if (CL.key === key) return CL.v;
+    const px = 0.05 * H, meas = (s, p) => U.textWidth(s, fontOf({ caps: true, px: p }), 0.05 * p);
+    const one = U.fitLine(title, room2, px, meas, { key: "stainedglass-cal", minScale: 0.85 });
+    let v;
+    if (!one.text.endsWith("…") || one.text === title) v = { l1: "", l2: one.text, px: one.px };
+    else {
+      const p2 = px * 0.78, words = title.split(/\s+/);
+      let l1 = "", i = 0;
+      for (; i < words.length; i++) {
+        const nx = l1 ? `${l1} ${words[i]}` : words[i];
+        if (meas(nx, p2) > room1) break;
+        l1 = nx;
+      }
+      if (!l1) { l1 = U.ellipsize(title, room1, (s) => meas(s, p2)); i = words.length; }
+      const rest = words.slice(i).join(" ");
+      v = { l1, l2: rest ? U.ellipsize(rest, room2, (s) => meas(s, p2)) : "", px: p2 };
+    }
+    CL.key = key; CL.v = v;
+    return v;
+  }
+
   function drawCalendar(ctx, f, a, ambA, ambY) {
     const next = f.signals.calendar && f.signals.calendar.next;
     if (!next) return;
@@ -1225,13 +1252,23 @@
     const cd = mins < 1 ? "now" : `in ${U.fmtMinutes(mins)}`;
     if (a > 0.004) {
       const y = 0.6 * H + (1 - a) * 0.012 * H, beat = soon > 0 ? 0.85 + 0.15 * Math.sin(f.t * 2.4) : 1;
-      const tw = text(ctx, String(next.title), colX(), y, { px: 0.05 * H, caps: true, spacing: 0.05, color: C.silver, glow: 7, core: 0.9 }, "left", 1, a);
-      text(ctx, cd, colX() + tw + 0.024 * H, y + 0.003 * H,
-        { px: 0.044 * H, style: "italic", color: soon > 0.5 ? C.cyan : C.silverMid, glow: 6, core: 0.9 }, "left", 1, a * beat);
+      const cdO = { px: 0.044 * H, style: "italic", color: soon > 0.5 ? C.cyan : C.silverMid, glow: 6, core: 0.9 };
+      // the entry stops short of the window (its left lancet, or the rose itself on a narrow wall): a long title
+      // shrinks, then is cut
+      const edge = (lancetsOn ? cxW - (LX + LHW) * Rw : cxW - 1.1 * Rw) - 0.025 * W;
+      const gap = 0.024 * H, cdW = U.textWidth(cd, fontOf(cdO));
+      const L = calLines(String(next.title), edge - colX(), edge - colX() - gap - cdW);
+      const to = { caps: true, spacing: 0.05, color: C.silver, glow: 7, core: 0.9 };
+      // two lines: the first rises into the space above (under the date's rule), the countdown stays on the second
+      if (L.l1) text(ctx, L.l1, colX(), y - L.px * 1.25, { ...to, px: L.px }, "left", 1, a);
+      const tw = text(ctx, L.l2, colX(), y, { ...to, px: L.px }, "left", 1, a);
+      text(ctx, cd, colX() + tw + gap, y + 0.003 * H, cdO, "left", 1, a * beat);
     }
     // ambient: a single whisper under the gilt clock, only when it is close
     if (mins < 30 && ambA > 0.004) {
-      text(ctx, `${next.title}  ·  ${cd}`, cxA, ambY + 0.075 * H, { px: 0.024 * H, style: "italic", color: C.giltDim, glow: 4, core: 0.85 }, "center", 1, ambA * 0.55);
+      const wo = { px: 0.024 * H, style: "italic", color: C.giltDim, glow: 4, core: 0.85 };
+      const t = U.fitLine(String(next.title), 0.36 * W, wo.px, (s) => U.textWidth(s, fontOf(wo)), { key: "stainedglass-whisper", minScale: 1 });
+      text(ctx, `${t.text}  ·  ${cd}`, cxA, ambY + 0.075 * H, wo, "center", 1, ambA * 0.55);
     }
   }
 

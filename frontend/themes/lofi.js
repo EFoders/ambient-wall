@@ -2309,13 +2309,18 @@
     if (a > 0.004) {
       const x0 = X(0.3), dy = (1 - a / OV) * 0.012 * S;
       text(ctx, "NEXT", x0, Y(0.115) + dy, { px: 0.02 * S, weight: 500, spacing: 0.24, color: C.iceDim, glow: 2 }, "left", 1, a * 0.85);
-      text(ctx, String(next.title), x0, Y(0.17) + dy, { px: 0.054 * S, weight: 400, color: C.ice, glow: 7 }, "left", 1, a * 0.92);
+      // the column's width (the ledger below is right-aligned to X(0.8)): a long title shrinks, then is cut
+      const fit = U.fitLine(String(next.title), X(0.8) - x0, 0.054 * S, (s, px) => U.textWidth(s, fontOf({ px, weight: 400 })),
+        { key: "lofi-cal", minScale: 0.75 });
+      text(ctx, fit.text, x0, Y(0.17) + dy, { px: fit.px, weight: 400, color: C.ice, glow: 7 }, "left", 1, a * 0.92);
       const beat = soon > 0 ? 0.82 + 0.18 * Math.sin(f.t * 2.4) : 1;
       text(ctx, cd, x0, Y(0.232) + dy, { px: 0.036 * S, weight: 400, color: soon > 0.5 ? C.amber : C.iceMid, glow: 5 }, "left", 1, a * 0.9 * beat);
     }
     // ambient: a single whisper over the alarm clock, only when it is close
     if (mins < 30 && ambA > 0.004) {
-      text(ctx, `${next.title}  ·  ${cd}`, CK.cx, CK.y0 - 0.034 * S, { px: 0.024 * S, weight: 400, style: "italic", color: C.clock, glow: 4 }, "center", 1, ambA * 0.5);
+      const wo = { px: 0.024 * S, weight: 400, style: "italic", color: C.clock, glow: 4 };
+      const t = U.fitLine(String(next.title), 0.2 * W, wo.px, (s) => U.textWidth(s, fontOf(wo)), { key: "lofi-whisper", minScale: 1 });
+      text(ctx, `${t.text}  ·  ${cd}`, CK.cx, CK.y0 - 0.034 * S, wo, "center", 1, ambA * 0.5);
     }
   }
 

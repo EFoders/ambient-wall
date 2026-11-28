@@ -1491,7 +1491,10 @@
     ctx.globalAlpha = a * 0.9; ctx.fillStyle = U.rgba(sc, 1);
     ctx.beginPath(); ctx.arc(lx + len, y - 0.04 * H, 2.4 * S, 0, TAU); ctx.fill();
     ctx.globalAlpha = 1;
-    text(ctx, String(next.title).toUpperCase(), lx, y, { px: 0.027 * H, spacing: 0.22, color: C.iceDim, glow: 3, core: 0.95 }, "left", 1, a * 0.95);
+    // the left column ends well before the host marks and the ledger: a long title shrinks, then is cut
+    const fit = U.fitLine(String(next.title).toUpperCase(), 0.34 * W, 0.027 * H,
+      (s, px) => U.textWidth(s, `400 ${Math.round(px)}px ${SANS}`, 0.22 * px), { key: "boreal-cal" });
+    text(ctx, fit.text, lx, y, { px: fit.px, spacing: 0.22, color: C.iceDim, glow: 3, core: 0.95 }, "left", 1, a * 0.95);
     text(ctx, mins < 1 ? "now" : `in ${U.fmtMinutes(mins)}`, lx, y + 0.054 * H,
       { px: 0.052 * H, weight: 300, color: soon > 0.5 ? C.frost : C.ice, glow: (soon > 0.5 ? 9 : 6) * S, core: 0.92 }, "left", 1, a);
   }
@@ -2375,7 +2378,11 @@
           const next = Sg.calendar && Sg.calendar.next;
           const wx = Sg.weather;
           const parts = [];
-          if (next && next.minutesUntil < 30) parts.push(`${String(next.title).toLowerCase()} · ${U.fmtMinutes(next.minutesUntil)}`);
+          if (next && next.minutesUntil < 30) {
+            const t = U.fitLine(String(next.title).toLowerCase(), 0.3 * W, 0.022 * H, (s, px) => U.textWidth(s, `300 ${Math.round(px)}px ${SANS}`),
+              { key: "boreal-whisper", minScale: 1 });
+            parts.push(`${t.text} · ${U.fmtMinutes(next.minutesUntil)}`);
+          }
           if (wx && wx.actionable) parts.push(String(wx.actionable).toLowerCase());
           if (parts.length) {
             text(ctx, parts.join("     "), cx, cy + 0.068 * H, { px: 0.022 * H, weight: 300, color: C.jade, glow: 4 * S, core: 0.85 },

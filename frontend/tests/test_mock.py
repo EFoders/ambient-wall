@@ -1,4 +1,5 @@
-"""Mock signals (incl. the news presets), the mock fallback on file://, dev keys and the HUD."""
+"""Mock signals (incl. the news and meeting presets), the mock fallback on file://, the menu's developer controls
+(AW.controls.dev) and the HUD."""
 import pytest
 
 from conftest import poll, real_errors
@@ -43,22 +44,38 @@ def test_news_url_param(open_page, param, check):
     assert real_errors(pg) == []
 
 
-def test_b_cycles_news_presets(open_page):
+def dev(pg, call):
+    return pg.evaluate(f"AW.controls.dev.{call}")
+
+
+def test_dev_news_presets(open_page):
     pg = open_page(WORK)
+    assert dev(pg, "news.names") == ["top", "critical", "long", "none"]
     seq = []
-    for _ in range(5):
+    for name in ["top", "critical", "long", "none"]:
+        assert dev(pg, f"news.set({name!r})") is True
         n = news(pg)
         seq.append(None if n is None else ("critical" if n["critical"] else ("long" if len(n["headline"]) > 100 else "top")))
-        pg.keyboard.press("b")
-    assert seq == ["top", "critical", "long", None, "top"]
-    assert pg.evaluate("AW._debug.mock.newsIdx") == 1
+        assert dev(pg, "news.get()") == name
+    assert seq == ["top", "critical", "long", None]
+    assert dev(pg, "news.set('nonsense')") is False and dev(pg, "news.get()") == "none"
+
+
+@pytest.mark.parametrize("param, title", [("", "Ops sync"), ("short", "Ops sync"), ("long", "Quarterly planning review"),
+                                          ("0", None), ("none", None)])
+def test_meeting_presets(open_page, param, title):
+    pg = open_page(WORK + (f"&cal={param}" if param else ""))
+    got = pg.evaluate("__AW_FRAME.signals.calendar.next && __AW_FRAME.signals.calendar.next.title")
+    assert (got is None) if title is None else got.startswith(title), got
+    if param == "long":
+        assert len(got) > 80
 
 
 def test_mock_news_panel_follows_preset(open_page):
     pg = open_page(WORK + "&news=critical")
     items = pg.evaluate("AW._debug.overlay.mock('news').items")
     assert len(items) == 5 and items[0]["critical"] is True and sum(i["critical"] for i in items) == 1
-    pg.keyboard.press("b")
+    dev(pg, "news.set('top')")
     items = pg.evaluate("AW._debug.overlay.mock('news').items")
     assert not any(i["critical"] for i in items)
 
@@ -104,16 +121,15 @@ def test_mock_panel_shapes(open_page, panel):
 
 def test_shown_panel_dates_are_revived(open_page):
     pg = open_page(WORK)
-    pg.keyboard.press("o")
-    pg.keyboard.press("o")  # calendar
+    pg.evaluate("AW.controls.showPanel('calendar')")
     r = pg.evaluate("AW._debug.overlay.data.events.map((e) => e.start instanceof Date && e.end instanceof Date)")
     assert r and all(r)
 
 
-def test_mock_finance_panel_follows_n(open_page):
+def test_mock_finance_panel_follows_the_mood(open_page):
     pg = open_page(WORK)
     assert pg.evaluate("AW._debug.overlay.mock('finance').mood") == "calm"
-    pg.keyboard.press("n")
+    dev(pg, "finance.set('drift')")
     assert pg.evaluate("AW._debug.overlay.mock('finance').mood") == "drift"
 
 
@@ -129,34 +145,53 @@ def test_file_url_falls_back_to_mock(open_page):
     assert real_errors(pg) == []
 
 
-def test_d_w_c_n_l_keys(open_page):
+def test_dev_controls_flip_the_mock_signals(open_page):
     pg = open_page(WORK)
     sig = lambda e: pg.evaluate(f"(() => {{ const s = __AW_FRAME.signals; return {e}; }})()")
-    assert sig("s.heartbeat[0].up") is True
-    pg.keyboard.press("d"); pg.wait_for_timeout(60)
+    assert sig("s.heartbeat[0].up") is True and dev(pg, "hostDown()") is False
+    dev(pg, "setHostDown(true)"); pg.wait_for_timeout(60)
     assert sig("s.heartbeat[0].up") is False and sig("s.heartbeat[0].downSince instanceof Date")
-    assert sig("s.weather.condition") == "cloudy"
-    pg.keyboard.press("w"); pg.wait_for_timeout(60)
+    assert sig("s.weather.condition") == "cloudy" and dev(pg, "weather.get()") == "overcast"
+    dev(pg, "weather.set('clear')"); pg.wait_for_timeout(60)
     assert sig("s.weather.condition") == "clear" and sig("s.weather.actionable") is None
     assert sig("s.calendar.next && s.calendar.next.title") == "Ops sync"
-    pg.keyboard.press("c"); pg.wait_for_timeout(60)
+    dev(pg, "meeting.set('none')"); pg.wait_for_timeout(60)
     assert sig("s.calendar.next") is None
     assert sig("s.finances.mood") == "calm"
-    pg.keyboard.press("n"); pg.wait_for_timeout(60)
+    dev(pg, "finance.set('drift')"); pg.wait_for_timeout(60)
     assert sig("s.finances.mood") == "drift"
-    pg.keyboard.press("l"); pg.wait_for_timeout(60)  # no backend on file://: L does nothing
+    assert dev(pg, "live()") == {"available": False, "mock": True}
+    dev(pg, "setMock(false)"); pg.wait_for_timeout(60)  # no backend on file://: nothing to go live to
     assert pg.evaluate("AW._debug.source()") == "mock"
     assert real_errors(pg) == []
 
 
-def test_mode_and_theme_keys(open_page):
-    pg = open_page(WORK + "&theme=cyberpunk")
-    pg.keyboard.press("m")  # override cycle starts from ?mode=work: work -> ambient
-    assert pg.evaluate("AW._debug.modeState.override") == "ambient"
-    pg.keyboard.press("2")
-    assert poll(pg, "AW._debug.theme() === AW._debug.themes[1].id", timeout=3)
-    pg.keyboard.press("t")
-    assert poll(pg, "AW._debug.theme() === AW._debug.themes[2 % AW._debug.themes.length].id", timeout=3)
+def test_dev_evening_nudge(open_page):
+    pg = open_page("mode=ambient&at=2026-10-09T22:30&elapsed=600")
+    e0 = pg.evaluate("__AW_FRAME.ambientElapsed")
+    dev(pg, "nudgeEvening(30)"); dev(pg, "nudgeEvening(30)")
+    assert dev(pg, "evening()") == 60
+    pg.wait_for_timeout(60)
+    assert abs(pg.evaluate("__AW_FRAME.ambientElapsed") - e0 - 3600) < 30
+    dev(pg, "nudgeEvening(-30)")
+    assert dev(pg, "evening()") == 30
+    dev(pg, "nudgeEvening(0)")
+    assert dev(pg, "evening()") == 0
+
+
+# config.js assigns AW.config; this init script catches the assignment and switches the developer section off
+NO_DEV = ("window.AW = window.AW || {}; Object.defineProperty(window.AW, 'config', { configurable: true, "
+          "set(v) { v.devMenu = false; Object.defineProperty(window.AW, 'config', { value: v, writable: true, configurable: true }); } });")
+
+
+def test_dev_section_can_be_turned_off(open_page):
+    """config devMenu: false = no developer controls, and the menu leaves the section out."""
+    pg = open_page(WORK, init=NO_DEV)
+    assert pg.evaluate("AW.config.devMenu") is False
+    assert pg.evaluate("AW.controls.dev") is None
+    pg.keyboard.press("m")
+    assert pg.evaluate("AW.menu.isOpen() && !AW.menu.el.querySelector('details')")
+    assert real_errors(pg) == []
 
 
 def test_hud(open_page):
@@ -166,7 +201,9 @@ def test_hud(open_page):
     first = text.splitlines()[0]
     assert first.startswith("mock | cyberpunk | work (override)"), first
     assert "news CRITICAL 1/3" in first and "overlay -" in first, first
-    pg.keyboard.press("b"); pg.keyboard.press("b"); pg.wait_for_timeout(80)
-    assert "news none" in pg.evaluate("document.getElementById('hud').textContent")
-    pg.keyboard.press("h"); pg.wait_for_timeout(60)
+    dev(pg, "news.set('none')"); pg.wait_for_timeout(80)
+    hud = pg.evaluate("document.getElementById('hud').textContent")
+    assert "news none" in hud and "keys: M menu  , . scene  N panels  B mode" in hud
+    assert dev(pg, "hud()") is True
+    dev(pg, "setHud(false)"); pg.wait_for_timeout(60)
     assert pg.evaluate("getComputedStyle(document.getElementById('hud')).display") == "none"

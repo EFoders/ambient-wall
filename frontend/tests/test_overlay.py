@@ -118,35 +118,37 @@ def test_replacing_a_visible_panel_keeps_alpha_continuous(open_page):
 
 
 # ---------------------------------------------------------------- keys + url
-def test_escape_dismisses(open_page):
+def test_closing_a_panel(open_page):
     pg = open_page(WORK)
     show(pg, "calendar")
-    pg.keyboard.press("Escape")
+    pg.keyboard.press("Escape")  # Esc only closes the menu now
+    assert pg.evaluate("AW._debug.overlay.phase") != "out"
+    pg.evaluate("AW.controls.closePanel()")
     assert pg.evaluate("AW._debug.overlay.phase") == "out"
     assert poll(pg, "__AW_FRAME.overlay === null", timeout=2.0)
-    # Esc with nothing up does nothing
-    pg.keyboard.press("Escape")
+    # closing with nothing up does nothing
+    pg.evaluate("AW.controls.closePanel()")
     assert pg.evaluate("__AW_FRAME.overlay") is None
     assert real_errors(pg) == []
 
 
-def test_o_cycles_all_six_panels(open_page):
+def test_n_cycles_all_six_panels_then_closes(open_page):
     pg = open_page(WORK)
     seen = []
-    for _ in range(7):
-        pg.keyboard.press("o")
+    for _ in range(8):
+        pg.keyboard.press("n")
         pg.wait_for_timeout(80)
-        seen.append(pg.evaluate("AW._debug.overlay.panel"))
-    assert seen == PANELS + [PANELS[0]]
+        seen.append(pg.evaluate("AW.controls.panel()"))
+    assert seen == PANELS + [None, PANELS[0]]
     assert pg.evaluate("AW._debug.overlay.origin") == "mock"
-    assert pg.evaluate("AW._debug.source()") == "mock"  # O is not a mock-forcing dev key
+    assert pg.evaluate("AW._debug.source()") == "mock"  # N does not force mock data
     assert real_errors(pg) == []
 
 
-def test_o_continues_after_url_show(open_page):
+def test_n_continues_after_url_show(open_page):
     pg = open_page(WORK + "&show=finance&showfor=600")
     assert pg.evaluate("AW._debug.overlay.panel") == "finance"
-    pg.keyboard.press("O")
+    pg.keyboard.press("N")
     assert pg.evaluate("AW._debug.overlay.panel") == "news"
 
 
@@ -157,7 +159,7 @@ def test_url_show_and_showfor(open_page):
     assert r["p"] == "warnings" and r["a"] == 1 and r["d"] == 600 and r["ph"] == "hold", r
     assert r["o"].startswith("url"), r
     # showfor overrides every duration, not just the URL's panel
-    pg.keyboard.press("o")
+    pg.evaluate("AW.controls.showPanel('forecast')")
     assert pg.evaluate("AW._debug.overlay.duration") == 600
 
 
@@ -172,7 +174,7 @@ def test_url_show_unknown_panel_is_ignored(open_page, bad):
     assert pg.evaluate("__AW_FRAME.overlay") is None
     assert pg.evaluate("AW._debug.overlay.phase") == "idle"
     assert real_errors(pg) == []
-    pg.keyboard.press("o")  # still usable afterwards
+    pg.keyboard.press("n")  # still usable afterwards
     assert pg.evaluate("AW._debug.overlay.panel") == "forecast"
 
 
@@ -281,7 +283,7 @@ def test_overlay_stays_on_top_through_a_theme_switch(open_page):
     pg.wait_for_timeout(250)
     clip = box_clip(pg)
     before = energy(shot(pg, clip), 90)
-    pg.keyboard.press("t")  # fade through black to the next theme
+    pg.keyboard.press(".")  # fade through black to the next theme
     pg.wait_for_timeout(450)
     during = energy(shot(pg, clip), 90)
     assert before > 2000 and during > 0.7 * before, (before, during)

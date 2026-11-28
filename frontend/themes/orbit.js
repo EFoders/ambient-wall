@@ -1495,7 +1495,10 @@
     const x = 0.06 * W, y = 0.79 * H + sink, mins = next.minutesUntil, soon = U.smoothstep(15, 4, mins);
     caption(ctx, "NEXT EVENT", x, y, a, 0.22 * W);
     text(ctx, tminus(mins), x, y + 0.058 * H, { px: 0.056 * H, weight: 300, color: soon > 0.5 ? C.cyan : C.cyanMid, glow: 7 * S, core: 0.92, mono: true }, "left", 1, a);
-    text(ctx, String(next.title).toUpperCase(), x, y + 0.112 * H, { px: Math.max(13, 0.022 * H), spacing: 0.2, color: C.cyanDim, glow: 2, core: 0.95, mono: true }, "left", 1, a * 0.9);
+    // the column ends before the ledger: a long title shrinks a little, then is cut
+    const fit = U.fitLine(String(next.title).toUpperCase(), 0.27 * W, Math.max(13, 0.022 * H),
+      (s, px) => U.textWidth(s, `400 ${Math.round(px)}px ${MONO}`, 0.2 * px), { key: "orbit-cal", minScale: 0.85 });
+    text(ctx, fit.text, x, y + 0.112 * H, { px: fit.px, spacing: 0.2, color: C.cyanDim, glow: 2, core: 0.95, mono: true }, "left", 1, a * 0.9);
   }
   function drawWeatherSliver(ctx, f, a, sink) {
     const wx = f.signals.weather;
@@ -1955,7 +1958,9 @@
           if (downName) text(ctx, downName, lx + 0.004 * H, ly, { px: lp * 1.1, spacing: 0.12, color: C.downLight, glow: 4 * S, core: 0.85, mono: true }, "left", 1, ra * (0.55 + 0.15 * Math.sin(t * 2)));
           const next = Sg.calendar && Sg.calendar.next;
           if (next && next.minutesUntil < 30) {
-            text(ctx, `${tminus(next.minutesUntil)}  ·  ${String(next.title).toUpperCase()}`, pl.x + 0.022 * H, pl.y + 0.2 * H + 0.012 * H,
+            const t = U.fitLine(String(next.title).toUpperCase(), 0.24 * W, lp, (s, px) => U.textWidth(s, `400 ${Math.round(px)}px ${MONO}`, 0.22 * px),
+              { key: "orbit-whisper", minScale: 1 });
+            text(ctx, `${tminus(next.minutesUntil)}  ·  ${t.text}`, pl.x + 0.022 * H, pl.y + 0.2 * H + 0.012 * H,
               { px: lp, spacing: 0.22, color: C.readoutDim, glow: 2, core: 0.9, mono: true }, "left", 1, ra * 0.7);
           }
         }

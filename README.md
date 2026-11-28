@@ -10,7 +10,7 @@ A calm display for the wall of a home office, made for a projector. During work 
 
 ## Quick start
 
-1. **See it now (no install).** Open [`frontend/index.html`](frontend/index.html) in a browser: the wall runs on demo data, no server, no network. [`frontend/demo.html`](frontend/demo.html) adds a control dock (theme, cat, time of day, weather, info panels). Press `F` for full screen.
+1. **See it now (no install).** Open [`frontend/index.html`](frontend/index.html) in a browser: the wall runs on demo data, no server, no network. [`frontend/demo.html`](frontend/demo.html) adds a control dock (theme, cat, time of day, weather, info panels). Press `M` for the menu (full screen is in it).
 2. **Run it for real.** On any box on your network with Docker:
 
    ```sh
@@ -30,35 +30,21 @@ services:
     image: ghcr.io/efoders/ambient-wall:latest
 ```
 
-## Keys
+## Keys and the menu
 
 | key | does |
 |---|---|
-| `F` | full screen |
-| `S` | sound on / off (the first press also unlocks browser audio) |
-| `+` / `-` | volume |
-| `K` / `Shift+K` | the cat on / off / change its coat |
-| `G` | projector boost: off, low, medium, high |
-| `O` / `Esc` | show the next info panel (forecast, today, headlines, finances, projects, warnings) / dismiss it |
-| `T` / `1`-`9` | next theme / pick a theme |
+| `M` | the menu (`Esc` or a click outside also closes it) |
+| `,` / `.` | previous / next scene |
+| `N` | the next info panel: forecast, today, projects, finances, headlines, warnings, then closed |
+| `B` | switch between work and ambient (switching back to what the schedule says follows the schedule again) |
 
-Choices made on the wall (sound, cat, boost) are remembered on that device. A wall with `devKeys: false` (in `frontend/js/config.js`) keeps only `S + - K G O Esc`.
+Everything else is in the menu, a small pane on the left: the scene list, the mode (auto, work, ambient), each info panel, sound on / off and volume, projector boost, the cat and its coat, and full screen. It closes itself after a minute untouched. Choices made on the wall (sound, cat, boost) are remembered on that device.
 
 <details>
-<summary>Dev keys and URL parameters</summary>
+<summary>The menu's Developer section and URL parameters</summary>
 
-| key | does |
-|---|---|
-| `M` | cycle mode: schedule, forced work, forced ambient |
-| `[` / `]` / `0` | move the evening -/+30 min (watch the overgrowth, the fire burn down, the city lights) / reset |
-| `D` | a host goes down |
-| `N` | finance mood: calm, drift, warning |
-| `W` | weather: overcast, clear, partly, fog, drizzle, rain, storm, snow, cold |
-| `C` | calendar on / off |
-| `B` | headline: top, critical, long, none |
-| `P` | now playing: playing, paused, long title, none |
-| `L` | live / mock (`D N W C B P` switch a live wall to mock so every state stays testable) |
-| `H` | debug HUD |
+The Developer section (folded away at the bottom of the menu; `devMenu: false` in `frontend/js/config.js` removes it) switches the wall between live and mock data and sets every mock state: the next meeting (short, a very long title, none), the weather, the headline, now playing, the finance mood and a host going down. Picking a mock state switches a live wall to mock, so every state stays testable. It also moves the evening -/+30 min (watch the overgrowth, the fire burn down, the city lights) and shows the debug HUD.
 
 URL parameters, for example `index.html?theme=nature&mode=ambient&at=2026-10-09T22:30&elapsed=19800`:
 
@@ -67,7 +53,7 @@ URL parameters, for example `index.html?theme=nature&mode=ambient&at=2026-10-09T
 | `theme=<id>` | `cyberpunk nature classical boreal campfire academia stainedglass lofi orbit tower` |
 | `mode=work\|ambient` | force a mode |
 | `at=<local ISO time>`, `warp=60`, `elapsed=<s>` | simulated clock, speed-up, seconds into the evening |
-| `wx=<weather>`, `down=1`, `cal=0`, `fin=calm\|drift\|warning`, `news=<name>\|0`, `music=<name>\|0` | mock states |
+| `wx=<weather>`, `down=1`, `cal=short\|long\|0`, `fin=calm\|drift\|warning`, `news=<name>\|0`, `music=<name>\|0` | mock states |
 | `show=<panel>&showfor=<s>` | show an info panel on load |
 | `sound=1\|0`, `samples=1\|0`, `boost=0-3`, `cat=1\|0\|<coat>`, `hud=1` | sound, recordings, projector boost, cat, HUD |
 | `mock=1`, `backend=host:port` | force demo data / use another backend |
@@ -115,7 +101,7 @@ With no config at all the backend runs a built-in demo source, so every element 
 
 ## On a projector
 
-- **Boost:** a dim projector swallows dark tones. `G` (or `[display] boost`) lifts near-black while true black stays black.
+- **Boost:** a dim projector swallows dark tones. Boost in the menu (or `[display] boost`) lifts near-black while true black stays black.
 - **Kiosk:** run Chrome or Edge full screen, with sound allowed to start on its own:
 
   ```sh
@@ -123,16 +109,16 @@ With no config at all the backend runs a built-in demo source, so every element 
   chrome --kiosk --autoplay-policy=no-user-gesture-required http://<box>:8700/
   ```
 
-  Without the kiosk flag, `F` goes full screen. The cursor is hidden on the wall.
+  Without the kiosk flag, full screen is in the menu (`M`). The cursor is hidden on the wall, and comes back while the menu is open.
 - **Dark room:** the design assumes one. Everything stays under a fixed brightness budget at night and under a higher one by day, when the room is lit.
 
 ## Sound
 
-A quiet background soundscape, never music: rain, wind, fire, birds, crickets, a city, a train, a loon on the lake, thunder when the theme's lightning flashes. Served over http (the backend, or the online demo) the wall plays real field recordings from [`frontend/sounds/`](frontend/sounds); opened from disk (`file://`) it uses procedural, synthesised voices. Off by default: `S` toggles it, `+` / `-` sets the volume, `[display] sound / volume / sound_work` sets the defaults. Credits and licences: [`frontend/sounds/CREDITS.md`](frontend/sounds/CREDITS.md).
+A quiet background soundscape, never music: rain, wind, fire, birds, crickets, a city, a train, a loon on the lake, thunder when the theme's lightning flashes. Served over http (the backend, or the online demo) the wall plays real field recordings from [`frontend/sounds/`](frontend/sounds); opened from disk (`file://`) it uses procedural, synthesised voices. Off by default: switch it on and set the volume in the menu (`M`); `[display] sound / volume / sound_work` sets the defaults. Credits and licences: [`frontend/sounds/CREDITS.md`](frontend/sounds/CREDITS.md).
 
 ## The cat
 
-Every scene has a cat that sits somewhere real (a sill, a log, a cushion), lit by the scene: rim-lit by the fire, the moon or neon at night, sunlit by day. It is awake by day and early in the evening, settles into a loaf after a while and is curled up asleep by late night. `K` toggles it, `Shift+K` changes the coat (tabby, ginger, black, grey, tuxedo, calico, siamese, white). From a phone on the same network:
+Every scene has a cat that sits somewhere real (a sill, a log, a cushion), lit by the scene: rim-lit by the fire, the moon or neon at night, sunlit by day. It is awake by day and early in the evening, settles into a loaf after a while and is curled up asleep by late night. Switch it on and pick the coat (tabby, ginger, black, grey, tuxedo, calico, siamese, white) in the menu (`M`). From a phone on the same network:
 
 ```sh
 curl -X POST http://<box>:8700/api/command -H "Content-Type: application/json" \
